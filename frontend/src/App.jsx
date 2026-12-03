@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CatalogPage } from "./pages/CatalogPage.jsx";
 import { ProductFormPage } from "./pages/ProductFormPage.jsx";
 import { login, createOrder, listOrders } from "./services/storeService.js";
-import { describeError } from "./services/apiClient.js";
+import { clearStoreSession, describeError } from "./services/apiClient.js";
 
 const readStored = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 
@@ -15,19 +15,20 @@ export function App() {
   const [cartError, setCartError] = useState("");
   useEffect(() => { localStorage.setItem("storeCart", JSON.stringify(cart)); }, [cart]);
   useEffect(() => { const change = () => setView(location.hash.slice(1) || "catalog"); addEventListener("hashchange", change); return () => removeEventListener("hashchange", change); }, []);
+  useEffect(() => { const expired = () => { setUser(null); navigate("login"); }; addEventListener("store:session-expired", expired); return () => removeEventListener("store:session-expired", expired); }, []);
   function navigate(name) { location.hash = name; setView(name); }
   const count = useMemo(() => cart.reduce((sum, item) => sum + item.quantity, 0), [cart]);
   function add(product) { setCart(current => { const found = current.find(item => item.id === product.id); return found ? current.map(item => item.id === product.id ? { ...item, quantity: Math.min(item.quantity + 1, product.stock) } : item) : [...current, { ...product, quantity: 1 }]; }); setNotice("Producto agregado al carrito."); }
   function handleSaved(message) { setRevision(value => value + 1); setNotice(message); navigate("catalog"); }
-  async function submitLogin(event) { event.preventDefault(); setCartError(""); try { const data = await login(event.currentTarget.username.value, event.currentTarget.password.value); localStorage.setItem("storeToken", data.token); localStorage.setItem("storeUser", JSON.stringify(data.user)); setUser(data.user); navigate("catalog"); } catch (error) { setCartError(describeError(error)); } }
-  function logout() { localStorage.removeItem("storeToken"); localStorage.removeItem("storeUser"); setUser(null); navigate("catalog"); }
+  async function submitLogin(event) { event.preventDefault(); setCartError(""); try { const data = await login(event.currentTarget.username.value, event.currentTarget.password.value); localStorage.setItem("storeUser", JSON.stringify(data.user)); setUser(data.user); navigate("catalog"); } catch (error) { setCartError(describeError(error)); } }
+  function logout() { clearStoreSession(); localStorage.removeItem("storeUser"); setUser(null); navigate("catalog"); }
   async function checkout() { setCartError(""); try { await createOrder(cart); setCart([]); setNotice("Pedido creado. Las existencias fueron actualizadas por el servidor."); navigate("orders"); } catch (error) { setCartError(describeError(error)); } }
   if (view === "create" || view.startsWith("edit")) return <ProductFormPage productId={view.startsWith("edit:") ? view.split(":")[1] : null} onNavigate={() => navigate("catalog")} onSaved={handleSaved} />;
   if (view === "login") return <main className="store-page"><StoreHeader user={user} count={count} navigate={navigate} logout={logout}/><h1>Ingresar</h1><form className="store-form" onSubmit={submitLogin}><label>Usuario<input name="username" autoComplete="username" required /></label><label>Contraseña<input name="password" type="password" autoComplete="current-password" required /></label><button className="button button-primary">Ingresar</button>{cartError && <p role="alert">{cartError}</p>}</form></main>;
   if (view === "cart") return <CartPage cart={cart} setCart={setCart} error={cartError} checkout={checkout} navigate={navigate} user={user}/>;
   if (view === "orders") return <OrdersPage user={user} navigate={navigate}/>;
   if (view.startsWith("product:")) return <ProductDetail id={view.split(":")[1]} add={add} navigate={navigate}/>;
-  return <div className="store-page"><StoreHeader user={user} count={count} navigate={navigate} logout={logout}/><CatalogPage revision={revision} notice={notice} onDismissNotice={() => setNotice("")} onAddToCart={add} onNavigate={(target) => { if(target.name === "edit") navigate(`edit:${target.productId}`); else if(target.name === "detail") navigate(`product:${target.productId}`); else navigate(target.name); }}/></div>;
+  return <div className="store-page"><StoreHeader user={user} count={count} navigate={navigate} logout={logout}/><CatalogPage isStaff={Boolean(user?.is_staff)} revision={revision} notice={notice} onDismissNotice={() => setNotice("")} onAddToCart={add} onNavigate={(target) => { if(target.name === "edit") navigate(`edit:${target.productId}`); else if(target.name === "detail") navigate(`product:${target.productId}`); else navigate(target.name); }}/></div>;
 }
 
 function StoreHeader({ user, count, navigate, logout }) { return <header className="store-header"><button className="store-brand" onClick={() => navigate("catalog")}>Tienda DAE</button><nav><button onClick={() => navigate("catalog")}>Catálogo</button><button onClick={() => navigate("cart")}>Carrito ({count})</button>{user ? <><button onClick={() => navigate("orders")}>Mis pedidos</button><span>Hola, {user.first_name || user.username}</span><button onClick={logout}>Salir</button></> : <button onClick={() => navigate("login")}>Ingresar</button>}</nav></header>; }

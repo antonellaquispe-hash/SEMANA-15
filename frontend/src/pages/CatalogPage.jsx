@@ -9,7 +9,7 @@ import { deleteProduct, listProducts } from "../services/productService.js";
  * Página del catálogo: carga por servicio dentro del efecto y muestra los
  * tres estados de la petición (loading / error / success).
  */
-export function CatalogPage({ revision = 0, notice = "", onNavigate, onDismissNotice, onAddToCart }) {
+export function CatalogPage({ isStaff = false, revision = 0, notice = "", onNavigate, onDismissNotice, onAddToCart }) {
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [status, setStatus] = useState("loading");
@@ -79,13 +79,13 @@ export function CatalogPage({ revision = 0, notice = "", onNavigate, onDismissNo
         <div className="topbar-actions">
           <span className="status-dot" aria-hidden="true" />
           <span>API conectada</span>
-          <button
+          {isStaff && <button
             type="button"
             className="button button-primary"
             onClick={() => onNavigate({ name: "create" })}
           >
             + Nuevo producto
-          </button>
+          </button>}
         </div>
       </header>
 
@@ -161,6 +161,7 @@ export function CatalogPage({ revision = 0, notice = "", onNavigate, onDismissNo
                 <ProductCard
                   key={product.id}
                   product={product}
+                  canManage={isStaff}
                   deleting={deletingId === product.id}
                   onEdit={(item) => onNavigate({ name: "edit", productId: item.id })}
                   onDelete={handleDelete}

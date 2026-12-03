@@ -2,6 +2,8 @@ import axios from "axios";
 
 // Único lugar donde se configura la dirección base de la API.
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000/api/";
+const ACCESS_TOKEN_KEY = "storeAccessToken";
+const REFRESH_TOKEN_KEY = "storeRefreshToken";
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL.endsWith("/") ? API_BASE_URL : `${API_BASE_URL}/`,
@@ -9,12 +11,57 @@ export const apiClient = axios.create({
   headers: { Accept: "application/json" },
 });
 
-// Los recursos del cuestionario siguen usando token; el catálogo es público.
+export function setStoreTokens({ access, refresh }) {
+  localStorage.setItem(ACCESS_TOKEN_KEY, access);
+  localStorage.setItem(REFRESH_TOKEN_KEY, refresh);
+}
+
+export function clearStoreSession() {
+  localStorage.removeItem(ACCESS_TOKEN_KEY);
+  localStorage.removeItem(REFRESH_TOKEN_KEY);
+}
+
 apiClient.interceptors.request.use((config) => {
-  const token = localStorage.getItem("storeToken") || localStorage.getItem("quizToken");
-  if (token) config.headers.Authorization = `Token ${token}`;
+  const token = localStorage.getItem(ACCESS_TOKEN_KEY);
+  if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
+
+let refreshInFlight;
+apiClient.interceptors.response.use((response) => response, async (error) => {
+  const request = error.config;
+  const isAuthRequest = request?.url?.includes("auth/login/") || request?.url?.includes("auth/refresh/");
+  if (error.response?.status !== 401 || !request || request._retried || isAuthRequest) {
+    return Promise.reject(error);
+  }
+
+  request._retried = true;
+  const refresh = localStorage.getItem(REFRESH_TOKEN_KEY);
+  if (!refresh) {
+    expireStoreSession();
+    return Promise.reject(error);
+  }
+
+  try {
+    refreshInFlight ??= apiClient.post("auth/refresh/", { refresh });
+    const { data } = await refreshInFlight;
+    localStorage.setItem(ACCESS_TOKEN_KEY, data.access);
+    if (data.refresh) localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh);
+    request.headers.Authorization = `Bearer ${data.access}`;
+    return apiClient(request);
+  } catch (refreshError) {
+    if (refreshError.response?.status === 401) expireStoreSession();
+    return Promise.reject(refreshError);
+  } finally {
+    refreshInFlight = undefined;
+  }
+});
+
+function expireStoreSession() {
+  clearStoreSession();
+  localStorage.removeItem("storeUser");
+  window.dispatchEvent(new Event("store:session-expired"));
+}
 
 /**
  * Recorre todas las páginas de un endpoint paginado de Django REST Framework.
