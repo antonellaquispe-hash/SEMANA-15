@@ -12,7 +12,7 @@ from pathlib import Path
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.files.base import ContentFile
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from PIL import Image, ImageDraw, ImageFont
 
@@ -90,6 +90,11 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
+        password = os.environ.get("DJANGO_ADMIN_PASSWORD")
+        admin_exists = User.objects.filter(username="admin").exists()
+        if not password and not admin_exists:
+            raise CommandError("Define DJANGO_ADMIN_PASSWORD para crear el usuario de administración.")
+
         media_dir = Path(settings.MEDIA_ROOT) / "products"
         media_dir.mkdir(parents=True, exist_ok=True)
         for old_image in media_dir.glob("*.png"):
@@ -118,18 +123,19 @@ class Command(BaseCommand):
             )
             product.save()
 
-        password = os.environ.get("DJANGO_ADMIN_PASSWORD", "admin12345")
         admin, created = User.objects.get_or_create(
             username="admin",
             defaults={"is_staff": True, "is_superuser": True},
         )
         admin.is_staff = True
         admin.is_superuser = True
-        if created or not admin.check_password(password):
+        if password:
             admin.set_password(password)
+        elif created:
+            admin.set_unusable_password()
         admin.save()
 
         self.stdout.write(self.style.SUCCESS(
             f"Listo: {Category.objects.count()} categorías y {Product.objects.count()} productos con imagen."
         ))
-        self.stdout.write(f"Administración: /admin/ con usuario 'admin' y contraseña '{password}'.")
+        self.stdout.write("Administración: /admin/ con usuario 'admin'; la contraseña se configura con DJANGO_ADMIN_PASSWORD.")

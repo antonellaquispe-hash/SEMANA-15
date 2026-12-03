@@ -1,33 +1,24 @@
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
-from django.contrib.auth import authenticate
-from rest_framework import filters, status, viewsets
-from rest_framework.authtoken.models import Token
-from rest_framework.decorators import action
+from rest_framework import filters, viewsets
 from rest_framework.permissions import AllowAny, IsAuthenticated
-from rest_framework.response import Response
-from rest_framework.views import APIView
+from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.views import TokenObtainPairView
 
 from .models import Category, Order, Product
-from .serializers import CategorySerializer, CredentialSerializer, OrderSerializer, ProductSerializer, UserSerializer
+from .permissions import StaffOrReadOnly
+from .serializers import CategorySerializer, OrderSerializer, ProductSerializer, StoreTokenSerializer
 
 
-class LoginView(APIView):
+class LoginView(TokenObtainPairView):
+    serializer_class = StoreTokenSerializer
     permission_classes = [AllowAny]
     authentication_classes = []
-
-    def post(self, request):
-        serializer = CredentialSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        user = authenticate(request, **serializer.validated_data)
-        if user is None:
-            return Response({"detail": "Usuario o contraseña incorrectos."}, status=status.HTTP_400_BAD_REQUEST)
-        token, _ = Token.objects.get_or_create(user=user)
-        return Response({"token": token.key, "user": UserSerializer(user).data})
 
 
 class OrderViewSet(viewsets.ModelViewSet):
     serializer_class = OrderSerializer
     permission_classes = [IsAuthenticated]
+    authentication_classes = [JWTAuthentication]
     http_method_names = ["get", "post", "head", "options"]
 
     def get_queryset(self):
@@ -42,7 +33,8 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
     serializer_class = CategorySerializer
     queryset = Category.objects.all()
-    permission_classes = [AllowAny]
+    permission_classes = [StaffOrReadOnly]
+    authentication_classes = [JWTAuthentication]
     filter_backends = [filters.SearchFilter]
     search_fields = ["name", "description"]
 
@@ -62,7 +54,8 @@ class ProductViewSet(viewsets.ModelViewSet):
     """CRUD de productos con la categoría anidada en la respuesta."""
 
     serializer_class = ProductSerializer
-    permission_classes = [AllowAny]
+    permission_classes = [StaffOrReadOnly]
+    authentication_classes = [JWTAuthentication]
     filter_backends = [filters.SearchFilter]
     search_fields = ["name", "description"]
 
